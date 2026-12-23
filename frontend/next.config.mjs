@@ -2,11 +2,13 @@
 const nextConfig = {
   reactStrictMode: true,
   async rewrites() {
-    const backendUrl = process.env.BACKEND_INTERNAL_URL || 'http://127.0.0.1:4000';
+    if (!process.env.BACKEND_INTERNAL_URL) {
+      return [];
+    }
     return [
       {
         source: '/api/v1/:path*',
-        destination: `${backendUrl}/api/v1/:path*`,
+        destination: `${process.env.BACKEND_INTERNAL_URL}/api/v1/:path*`,
       },
     ];
   },
