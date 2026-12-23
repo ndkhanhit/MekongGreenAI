@@ -1,0 +1,541 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  HR
+  MANAGER
+  EMPLOYEE
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+  TERMINATED
+
+  @@map("user_status")
+}
+
+enum ContractType {
+  PROBATION
+  FIXED_TERM_1Y
+  FIXED_TERM_3Y
+  INDEFINITE
+  CONTRACTOR
+
+  @@map("contract_type")
+}
+
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  EXPIRED
+  TERMINATED
+
+  @@map("contract_status")
+}
+
+enum CheckInMethod {
+  WIFI
+  GPS
+  HYBRID
+  MANUAL
+  QR
+
+  @@map("check_in_method")
+}
+
+enum AttendanceStatus {
+  ON_TIME
+  LATE
+  EARLY_LEAVE
+  ABSENT
+  COMPLETED
+
+  @@map("attendance_status")
+}
+
+enum LeaveRequestType {
+  ANNUAL_LEAVE
+  SICK_LEAVE
+  UNPAID_LEAVE
+  MATERNITY_LEAVE
+  OVERTIME
+  WFH
+
+  @@map("leave_request_type")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("approval_status")
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+
+  @@map("project_status")
+}
+
+enum PayrollStatus {
+  DRAFT
+  CONFIRMED
+  APPROVED
+  PAID
+  CANCELLED
+
+  @@map("payroll_status")
+}
+
+enum DeviceBindingStatus {
+  ACTIVE
+  REVOKED
+
+  @@map("device_binding_status")
+}
+
+model Department {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(32)
+  name        String   @db.VarChar(120)
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("departments")
+}
+
+model User {
+  id                   String             @id @default(uuid()) @db.Uuid
+  employeeCode         String             @unique @map("employee_code") @db.VarChar(32)
+  email                String             @unique @db.VarChar(255)
+  fullName             String             @map("full_name") @db.VarChar(150)
+  avatarUrl            String?            @map("avatar_url")
+  googleId             String?            @unique @map("google_id") @db.VarChar(128)
+  phone                String?            @db.VarChar(32)
+  dateOfBirth          DateTime?          @map("date_of_birth") @db.Date
+  nationalId           String?            @unique @map("national_id") @db.VarChar(32)
+  role                 UserRole           @default(EMPLOYEE)
+  department           String             @db.VarChar(100)
+  departmentId         String?            @map("department_id") @db.Uuid
+  departmentRel        Department?        @relation(fields: [departmentId], references: [id])
+  jobTitle             String?            @map("job_title") @db.VarChar(120)
+  managerId            String?            @map("manager_id") @db.Uuid
+  manager              User?              @relation("OrgHierarchy", fields: [managerId], references: [id])
+  subordinates         User[]             @relation("OrgHierarchy")
+  dependentsCount      Int                @default(0) @map("dependents_count")
+  annualLeaveQuota     Decimal            @default(12.0) @map("annual_leave_quota") @db.Decimal(4, 1)
+  status               UserStatus         @default(ACTIVE)
+  contracts            Contract[]
+  devices              AssignedDevice[]
+  userDevices          UserDevice[]       @relation("EmployeeBoundDevices")
+  registeredDevices    UserDevice[]       @relation("AdminRegisteredDevices")
+  updatedWifiConfigs   WifiConfig[]       @relation("AdminUpdatedWifiConfigs")
+  attendances          AttendanceRecord[]
+  leaveRequests        LeaveRequest[]     @relation("EmployeeLeaveRequests")
+  approvedLeaves       LeaveRequest[]     @relation("ApproverLeaveRequests")
+  schedules            ProjectSchedule[]  @relation("EmployeeSchedules")
+  createdSchedules     ProjectSchedule[]  @relation("ScheduleCreator")
+  managedProjects      Project[]          @relation("ProjectManager")
+  payrollSlips         PayrollSlip[]      @relation("EmployeePayrollSlips")
+  approvedPayrollSlips PayrollSlip[]      @relation("PayrollApprover")
+  auditLogs            AuditLog[]
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model AssignedDevice {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceName   String    @map("device_name") @db.VarChar(150)
+  assetCode    String    @unique @map("asset_code") @db.VarChar(64)
+  deviceType   String    @default("LAPTOP") @map("device_type") @db.VarChar(64)
+  serialNumber String?   @map("serial_number") @db.VarChar(100)
+  assignedDate DateTime  @default(now()) @map("assigned_date") @db.Date
+  returnedDate DateTime? @map("returned_date") @db.Date
+  status       String    @default("BORROWED") @db.VarChar(32)
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@map("assigned_devices")
+}
+
+model UserDevice {
+  id                 String              @id @default(uuid()) @db.Uuid
+  userId             String              @map("user_id") @db.Uuid
+  user               User                @relation("EmployeeBoundDevices", fields: [userId], references: [id], onDelete: Cascade)
+  deviceCredentialId String              @unique @map("device_credential_id") @db.VarChar(255)
+  publicKey          String              @map("public_key")
+  deviceName         String              @default("Personal Mobile Device") @map("device_name") @db.VarChar(100)
+  status             DeviceBindingStatus @default(ACTIVE)
+  registeredBy       String?             @map("registered_by") @db.Uuid
+  registeredByAdmin  User?               @relation("AdminRegisteredDevices", fields: [registeredBy], references: [id])
+  registeredAt       DateTime            @default(now()) @map("registered_at")
+  revokedAt          DateTime?           @map("revoked_at")
+  attendances        AttendanceRecord[]
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  @@map("user_devices")
+}
+
+model WifiConfig {
+  id             String   @id @default(uuid()) @db.Uuid
+  routerName     String   @map("router_name") @db.VarChar(150)
+  publicIp       String   @unique @map("public_ip") @db.VarChar(64)
+  officeLocation String   @default("MekongGreenAI HQ") @map("office_location") @db.VarChar(200)
+  isActive       Boolean  @default(true) @map("is_active")
+  updatedBy      String?  @map("updated_by") @db.Uuid
+  updatedByAdmin User?    @relation("AdminUpdatedWifiConfigs", fields: [updatedBy], references: [id])
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("wifi_configs")
+}
+
+model Contract {
+  id                  String         @id @default(uuid()) @db.Uuid
+  contractNumber      String         @unique @map("contract_number") @db.VarChar(64)
+  userId              String         @map("user_id") @db.Uuid
+  user                User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contractType        ContractType   @default(FIXED_TERM_1Y) @map("contract_type")
+  baseSalary          Decimal        @map("base_salary") @db.Decimal(15, 2)
+  encryptedBaseSalary String?        @map("encrypted_base_salary")
+  allowances          Decimal        @default(0) @db.Decimal(15, 2)
+  insuranceSalaryBase Decimal?       @map("insurance_salary_base") @db.Decimal(15, 2)
+  insuranceRate       Decimal        @default(10.50) @map("insurance_rate") @db.Decimal(5, 2)
+  probationRate       Decimal        @default(100.00) @map("probation_rate") @db.Decimal(5, 2)
+  startDate           DateTime       @map("start_date") @db.Date
+  endDate             DateTime?      @map("end_date") @db.Date
+  signedDate          DateTime?      @map("signed_date") @db.Date
+  status              ContractStatus @default(ACTIVE)
+  documentUrl         String?        @map("document_url")
+  notes               String?
+  payrollSlips        PayrollSlip[]
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  @@map("contracts")
+}
+
+model AttendanceRecord {
+  id                       String           @id @default(uuid()) @db.Uuid
+  userId                   String           @map("user_id") @db.Uuid
+  user                     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workDate                 DateTime         @map("work_date") @db.Date
+  checkInTime              DateTime?        @map("check_in_time")
+  checkOutTime             DateTime?        @map("check_out_time")
+  checkInIp                String?          @map("check_in_ip") @db.VarChar(64)
+  checkOutIp               String?          @map("check_out_ip") @db.VarChar(64)
+  latitude                 Decimal?         @db.Decimal(10, 7)
+  longitude                Decimal?         @db.Decimal(10, 7)
+  distanceFromOfficeMeters Decimal?         @map("distance_from_office_meters") @db.Decimal(10, 2)
+  method                   CheckInMethod    @default(QR)
+  workingHours             Decimal          @default(0) @map("working_hours") @db.Decimal(5, 2)
+  totalWorkingHours        Decimal          @default(0) @map("total_working_hours") @db.Decimal(5, 2)
+  breakHours               Decimal          @default(1.00) @map("break_hours") @db.Decimal(4, 2)
+  overtimeHours            Decimal          @default(0) @map("overtime_hours") @db.Decimal(5, 2)
+  qrSessionId              String?          @map("qr_session_id") @db.VarChar(128)
+  verifiedIp               String?          @map("verified_ip") @db.VarChar(64)
+  verifiedRouter           String?          @map("verified_router") @db.VarChar(150)
+  deviceId                 String?          @map("device_id") @db.Uuid
+  device                   UserDevice?      @relation(fields: [deviceId], references: [id])
+  status                   AttendanceStatus @default(ON_TIME)
+  notes                    String?
+  createdAt                DateTime         @default(now()) @map("created_at")
+  updatedAt                DateTime         @updatedAt @map("updated_at")
+
+  @@unique([userId, workDate])
+  @@map("attendance_records")
+}
+
+model LeaveRequest {
+  id              String           @id @default(uuid()) @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  user            User             @relation("EmployeeLeaveRequests", fields: [userId], references: [id], onDelete: Cascade)
+  approverId      String?          @map("approver_id") @db.Uuid
+  approver        User?            @relation("ApproverLeaveRequests", fields: [approverId], references: [id])
+  requestType     LeaveRequestType @default(ANNUAL_LEAVE) @map("request_type")
+  startDate       DateTime         @map("start_date") @db.Date
+  endDate         DateTime         @map("end_date") @db.Date
+  totalDays       Decimal          @default(1.0) @map("total_days") @db.Decimal(4, 1)
+  overtimeHours   Decimal          @default(0) @map("overtime_hours") @db.Decimal(5, 2)
+  reason          String
+  status          ApprovalStatus   @default(PENDING)
+  approverComment String?          @map("approver_comment")
+  slackNotified   Boolean          @default(false) @map("slack_notified")
+  approvedAt      DateTime?        @map("approved_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@map("leave_requests")
+}
+
+model Project {
+  id          String            @id @default(uuid()) @db.Uuid
+  code        String            @unique @db.VarChar(32)
+  name        String            @db.VarChar(180)
+  clientName  String?           @map("client_name") @db.VarChar(150)
+  managerId   String?           @map("manager_id") @db.Uuid
+  manager     User?             @relation("ProjectManager", fields: [managerId], references: [id])
+  startDate   DateTime          @map("start_date") @db.Date
+  endDate     DateTime?         @map("end_date") @db.Date
+  status      ProjectStatus     @default(ACTIVE)
+  description String?
+  schedules   ProjectSchedule[]
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  @@map("projects")
+}
+
+model ProjectSchedule {
+  id                   String   @id @default(uuid()) @db.Uuid
+  projectId            String   @map("project_id") @db.Uuid
+  project              Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId               String   @map("user_id") @db.Uuid
+  user                 User     @relation("EmployeeSchedules", fields: [userId], references: [id], onDelete: Cascade)
+  projectRole          String   @default("Software Engineer") @map("project_role") @db.VarChar(100)
+  allocationPercentage Int      @map("allocation_percentage")
+  startDate            DateTime @map("start_date") @db.Date
+  endDate              DateTime @map("end_date") @db.Date
+  isBillable           Boolean  @default(true) @map("is_billable")
+  isOverAllocated      Boolean  @default(false) @map("is_over_allocated")
+  createdBy            String?  @map("created_by") @db.Uuid
+  creator              User?    @relation("ScheduleCreator", fields: [createdBy], references: [id])
+  notes                String?
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  @@map("project_schedules")
+}
+
+model TaxConfig {
+  id                        String   @id @default(uuid()) @db.Uuid
+  effectiveYear             Int      @unique @default(2026) @map("effective_year")
+  personalDeduction         Decimal  @default(11000000) @map("personal_deduction") @db.Decimal(15, 2)
+  dependentDeduction        Decimal  @default(4400000) @map("dependent_deduction") @db.Decimal(15, 2)
+  bhxhRate                  Decimal  @default(0.0800) @map("bhxh_rate") @db.Decimal(5, 4)
+  bhytRate                  Decimal  @default(0.0150) @map("bhyt_rate") @db.Decimal(5, 4)
+  bhtnRate                  Decimal  @default(0.0100) @map("bhtn_rate") @db.Decimal(5, 4)
+  maxInsuranceSalary        Decimal  @default(46800000) @map("max_insurance_salary") @db.Decimal(15, 2)
+  overtimeMultiplierWeekday Decimal  @default(1.50) @map("overtime_multiplier_weekday") @db.Decimal(4, 2)
+  overtimeMultiplierWeekend Decimal  @default(2.00) @map("overtime_multiplier_weekend") @db.Decimal(4, 2)
+  overtimeMultiplierHoliday Decimal  @default(3.00) @map("overtime_multiplier_holiday") @db.Decimal(4, 2)
+  standardWorkingDays       Int      @default(22) @map("standard_working_days")
+  isActive                  Boolean  @default(true) @map("is_active")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+
+  @@map("tax_configs")
+}
+
+model PayrollSlip {
+  id                   String        @id @default(uuid()) @db.Uuid
+  userId               String        @map("user_id") @db.Uuid
+  user                 User          @relation("EmployeePayrollSlips", fields: [userId], references: [id], onDelete: Cascade)
+  contractId           String?       @map("contract_id") @db.Uuid
+  contract             Contract?     @relation(fields: [contractId], references: [id])
+  month                Int
+  year                 Int
+  workingDays          Decimal       @default(22.0) @map("working_days") @db.Decimal(4, 1)
+  standardWorkingDays  Int           @default(22) @map("standard_working_days")
+  baseSalary           Decimal       @default(0) @map("base_salary") @db.Decimal(15, 2)
+  allowances           Decimal       @default(0) @map("allowances") @db.Decimal(15, 2)
+  overtimeHours        Decimal       @default(0) @map("overtime_hours") @db.Decimal(5, 2)
+  overtimePay          Decimal       @default(0) @map("overtime_pay") @db.Decimal(15, 2)
+  grossSalary          Decimal       @default(0) @map("gross_salary") @db.Decimal(15, 2)
+  encryptedGrossSalary String?       @map("encrypted_gross_salary")
+  bhxhAmount           Decimal       @default(0) @map("bhxh_amount") @db.Decimal(15, 2)
+  bhytAmount           Decimal       @default(0) @map("bhyt_amount") @db.Decimal(15, 2)
+  bhtnAmount           Decimal       @default(0) @map("bhtn_amount") @db.Decimal(15, 2)
+  totalInsurance       Decimal       @default(0) @map("total_insurance") @db.Decimal(15, 2)
+  personalDeduction    Decimal       @default(11000000) @map("personal_deduction") @db.Decimal(15, 2)
+  dependentDeduction   Decimal       @default(0) @map("dependent_deduction") @db.Decimal(15, 2)
+  taxableIncome        Decimal       @default(0) @map("taxable_income") @db.Decimal(15, 2)
+  personalIncomeTax    Decimal       @default(0) @map("personal_income_tax") @db.Decimal(15, 2)
+  netSalary            Decimal       @default(0) @map("net_salary") @db.Decimal(15, 2)
+  encryptedNetSalary   String?       @map("encrypted_net_salary")
+  incompleteAttendance Boolean       @default(false) @map("incomplete_attendance")
+  pdfPasswordHint      String?       @map("pdf_password_hint") @db.VarChar(120)
+  status               PayrollStatus @default(DRAFT)
+  approvedBy           String?       @map("approved_by") @db.Uuid
+  approver             User?         @relation("PayrollApprover", fields: [approvedBy], references: [id])
+  approvedAt           DateTime?     @map("approved_at")
+  generatedAt          DateTime      @default(now()) @map("generated_at")
+  paidAt               DateTime?     @map("paid_at")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+
+  @@unique([userId, month, year])
+  @@map("payroll_slips")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String?  @map("actor_id") @db.Uuid
+  actor        User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action       String   @db.VarChar(100)
+  resourceType String   @map("resource_type") @db.VarChar(64)
+  resourceId   String?  @map("resource_id") @db.VarChar(128)
+  details      Json?
+  ipAddress    String?  @map("ip_address") @db.VarChar(64)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+// ============================================================================
+// MEGA.HRIS v3.0 — Projects, Tasks, Intern/Thesis, Meetings & AI Subscriptions
+// ============================================================================
+
+enum MemberType {
+  FULL_TIME
+  PART_TIME
+  INTERN
+  THESIS_STUDENT
+
+  @@map("member_type")
+}
+
+enum WorkMode {
+  ONSITE
+  REMOTE
+  HYBRID
+
+  @@map("work_mode")
+}
+
+enum ProjectCategory {
+  CLIENT_PROJECT
+  INTERNAL_PROJECT
+  BIDDING
+  RND_IP
+  INTERNSHIP_TOPIC
+  THESIS_TOPIC
+
+  @@map("project_category")
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+
+  @@map("task_status")
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@map("task_priority")
+}
+
+enum MeetingStatus {
+  DRAFT
+  FINALIZED
+
+  @@map("meeting_status")
+}
+
+model AcademicProfile {
+  id                     String    @id @default(uuid()) @db.Uuid
+  userId                 String    @unique @map("user_id") @db.Uuid
+  memberType             MemberType @default(INTERN) @map("member_type")
+  workMode               WorkMode  @default(ONSITE) @map("work_mode")
+  university             String    @default("Đại học An Giang (AGU)") @db.VarChar(180)
+  faculty                String?   @db.VarChar(150)
+  studentCode            String?   @map("student_code") @db.VarChar(64)
+  cohort                 String?   @db.VarChar(64)
+  mentorName             String?   @map("mentor_name") @db.VarChar(150)
+  internshipStartDate    DateTime? @map("internship_start_date") @db.Date
+  internshipEndDate      DateTime? @map("internship_end_date") @db.Date
+  voluntaryCommitment    Boolean   @default(false) @map("voluntary_commitment")
+  interviewStatus        String    @default("ACCEPTED") @map("interview_status") @db.VarChar(32)
+  stipendProjectEligible Boolean   @default(false) @map("stipend_project_eligible")
+  evaluationScore        Decimal?  @map("evaluation_score") @db.Decimal(4, 2)
+  evaluationNote         String?   @map("evaluation_note")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  @@map("academic_profiles")
+}
+
+model ProjectTask {
+  id              String       @id @default(uuid()) @db.Uuid
+  projectId       String?      @map("project_id") @db.Uuid
+  meetingId       String?      @map("meeting_id") @db.Uuid
+  title           String       @db.VarChar(255)
+  description     String?
+  assigneeName    String       @map("assignee_name") @db.VarChar(150)
+  deadline        DateTime?    @db.Date
+  priority        TaskPriority @default(MEDIUM)
+  status          TaskStatus   @default(TODO)
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  @@map("project_tasks")
+}
+
+model MeetingMinute {
+  id                String        @id @default(uuid()) @db.Uuid
+  code              String        @unique @db.VarChar(64)
+  title             String        @db.VarChar(300)
+  meetingDate       DateTime      @map("meeting_date") @db.Date
+  startTime         String?       @map("start_time") @db.VarChar(16)
+  endTime           String?       @map("end_time") @db.VarChar(16)
+  location          String        @db.VarChar(255)
+  chairperson       String        @db.VarChar(150)
+  directorRep       String?       @map("director_rep") @db.VarChar(150)
+  scientificAdvisor String?       @map("scientific_advisor") @db.VarChar(150)
+  secretary         String?       @db.VarChar(150)
+  attendees         Json
+  absentees         Json
+  sections          Json
+  actionItems       Json          @map("action_items")
+  status            MeetingStatus @default(DRAFT)
+  tasksSynced       Boolean       @default(false) @map("tasks_synced")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  @@map("meeting_minutes")
+}
+
+model CompanySubscription {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @db.VarChar(180)
+  provider        String   @db.VarChar(120)
+  monthlyCost     Decimal  @default(0) @map("monthly_cost") @db.Decimal(15, 2)
+  totalSeats      Int      @default(1) @map("total_seats")
+  assignedMembers Json     @map("assigned_members")
+  renewalDate     DateTime? @map("renewal_date") @db.Date
+  status          String   @default("ACTIVE") @db.VarChar(32)
+  notes           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("company_subscriptions")
+}
